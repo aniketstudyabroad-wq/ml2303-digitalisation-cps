@@ -1,0 +1,554 @@
+[
+    {
+        "id": "f45b158484d92795",
+        "type": "tab",
+        "label": "Flow 2",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "f1e977e42d743405",
+        "type": "http in",
+        "z": "f45b158484d92795",
+        "name": "Receive Part",
+        "url": "/part-detected",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 250,
+        "y": 400,
+        "wires": [
+            [
+                "abcc11d0de9fe428"
+            ]
+        ]
+    },
+    {
+        "id": "abcc11d0de9fe428",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "Parse JSON Body",
+        "func": "let body = msg.payload;\n\nif (typeof body === 'string') {\n    try {\n        body = JSON.parse(body);\n    } catch (e) {\n        node.error(\"Failed to parse JSON\", e);\n        return null;\n    }\n}\n\nmsg.payload = body;\nreturn msg;",
+        "outputs": 1,
+        "x": 470,
+        "y": 400,
+        "wires": [
+            [
+                "7441f46b9cee935a"
+            ]
+        ]
+    },
+    {
+        "id": "7441f46b9cee935a",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "Validate and Advance",
+        "func": "let detected = msg.payload.part.toLowerCase().trim();\nlet now = new Date().getTime();\n\nif (flow.get(\"justReset\")) {\n    flow.set(\"justReset\", false);\n    return null;\n}\n\n// Initialize if missing\nif (!flow.get(\"taskList\")) {\n    flow.set(\"taskList\", [\"max\", \"rear wing\", \"wheels\", \"engine cover\", \"nose\", \"side pod\", \"wheel nut\"]);\n    flow.set(\"currentTaskIndex\", 0);\n    flow.set(\"completed\", false);\n    flow.set(\"completedParts\", []);\n    flow.set(\"lastDetectedTime\", 0);\n    flow.set(\"currentExpectedPart\", \"max\");\n    msg.payload = \"Remove max\";\n    return [msg, null];\n}\n\nlet taskList = flow.get(\"taskList\");\nlet index = flow.get(\"currentTaskIndex\") || 0;\nlet currentTask = taskList[index];\nlet completedParts = flow.get(\"completedParts\") || [];\nlet lastDetectedTime = flow.get(\"lastDetectedTime\") || 0;\nlet cooldownMs = 1000;\n\nnode.warn(\"🕵️ Incoming detected part: \" + detected);\nnode.warn(\"📍 Current task index: \" + index);\nnode.warn(\"🎯 Expected task: \" + currentTask);\nnode.warn(\"⏱️ Time since last detection: \" + (now - lastDetectedTime) + \"ms\");\n\nif (flow.get(\"completed\")) {\n    msg.payload = \"✅ All tasks done!\";\n    return [msg, null];\n}\n\n// Cooldown\nif ((now - lastDetectedTime) < cooldownMs) {\n    return null;\n}\n\n// ✅ Correct part\nif (detected === currentTask.toLowerCase()) {\n    flow.set(\"currentExpectedPart\", currentTask.toLowerCase());\n    flow.set(\"lastDetectedTime\", now);\n\n    completedParts.push(detected);\n    flow.set(\"completedParts\", completedParts);\n\n    index++;\n    flow.set(\"currentTaskIndex\", index);\n\n    // 🎉 All done\n    if (index >= taskList.length) {\n        flow.set(\"completed\", true);\n        flow.set(\"endTime\", Date.now());\n\n        msg.payload = \"✅ All tasks done!\";\n\n        let summaryMsg = { payload: \"generate\" }; // or anything non-null\n        return [msg, summaryMsg];\n    }\n\n    let nextTask = \"Remove \" + taskList[index];\n    msg.payload = nextTask;\n    flow.set(\"currentMessage\", nextTask);\n\n    return [msg, null];\n}\n\n// ❌ Known part, wrong order\nelse if (taskList.includes(detected)) {\n    msg.payload = \"❌ Wrong part!\";\n    msg.topic = \"error\";\n    flow.set(\"lastDetectedTime\", now);\n    return [msg, null];\n}\n\n// 👻 Unknown or background noise\nelse {\n    node.warn(\"🪟 Ignoring unknown or background detection: \" + detected);\n    return null;\n}\n",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 700,
+        "y": 400,
+        "wires": [
+            [
+                "aa0f0d18e473406d",
+                "11d7de652fbf1bd9",
+                "styled_display",
+                "757d4d062c728217",
+                "7ef5bd56685b2a9f"
+            ],
+            [
+                "generate_summary"
+            ]
+        ]
+    },
+    {
+        "id": "aa0f0d18e473406d",
+        "type": "debug",
+        "z": "f45b158484d92795",
+        "name": "Debug Payload",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 940,
+        "y": 360,
+        "wires": []
+    },
+    {
+        "id": "11d7de652fbf1bd9",
+        "type": "switch",
+        "z": "f45b158484d92795",
+        "name": "Is it an error?",
+        "property": "topic",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "error",
+                "vt": "str"
+            },
+            {
+                "t": "else"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 930,
+        "y": 280,
+        "wires": [
+            [
+                "13cea59c03ed0749",
+                "61f00d7a223e5429",
+                "39a4cd848aaccbcb",
+                "59b0da47d640f9cf"
+            ],
+            [
+                "122fdeb8bcbc5a5e",
+                "59b0da47d640f9cf"
+            ]
+        ]
+    },
+    {
+        "id": "05d488373bfd9d47",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "Reset Task Context",
+        "func": "flow.set(\"taskList\", [\"max\", \"rear wing\", \"wheels\", \"engine cover\", \"nose\", \"side pod\", \"wheel nut\"]);\nflow.set(\"currentTaskIndex\", 0);\nflow.set(\"completed\", false);\nflow.set(\"completedParts\", []);\nflow.set(\"lastDetectedTime\", new Date().getTime() - 2000);\nflow.set(\"startTime\", Date.now());\nflow.set(\"endTime\", null);\n\n\n// Clear previous logs\nflow.set(\"detectionLogs\", []);\nflow.set(\"lastLogTime\", new Date().getTime());\n\n// Set expected part\nflow.set(\"currentExpectedPart\", \"max\");\n\n// Prevent immediate retrigger\nflow.set(\"justReset\", true);\n\nlet firstTask = \"Remove max\";\nflow.set(\"currentMessage\", firstTask);\n\nmsg.payload = firstTask;\nmsg.topic = null;\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
+        "y": 480,
+        "wires": [
+            [
+                "122fdeb8bcbc5a5e",
+                "styled_display",
+                "757d4d062c728217",
+                "7ef5bd56685b2a9f"
+            ]
+        ]
+    },
+    {
+        "id": "122fdeb8bcbc5a5e",
+        "type": "delay",
+        "z": "f45b158484d92795",
+        "name": "Delay for UI Refresh",
+        "pauseType": "delay",
+        "timeout": "100",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1220,
+        "y": 360,
+        "wires": [
+            [
+                "styled_display"
+            ]
+        ]
+    },
+    {
+        "id": "13cea59c03ed0749",
+        "type": "delay",
+        "z": "f45b158484d92795",
+        "name": "Wait 2s after error",
+        "pauseType": "delay",
+        "timeout": "2",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1210,
+        "y": 300,
+        "wires": [
+            [
+                "44a6b81fe630f80e"
+            ]
+        ]
+    },
+    {
+        "id": "44a6b81fe630f80e",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "Restore Task Display",
+        "func": "msg.payload = flow.get(\"currentMessage\") || \"(no task)\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1460,
+        "y": 300,
+        "wires": [
+            [
+                "styled_display"
+            ]
+        ]
+    },
+    {
+        "id": "61f00d7a223e5429",
+        "type": "serial out",
+        "z": "f45b158484d92795",
+        "name": "Arduino In",
+        "serial": "79e617d82cb36581",
+        "x": 1190,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "39a4cd848aaccbcb",
+        "type": "debug",
+        "z": "f45b158484d92795",
+        "name": "debug 2",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1180,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "ui_title_inject",
+        "type": "inject",
+        "z": "f45b158484d92795",
+        "name": "Trigger Title Display",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "0.1",
+        "topic": "",
+        "payload": "",
+        "payloadType": "str",
+        "x": 1480,
+        "y": 220,
+        "wires": [
+            [
+                "ui_title_text"
+            ]
+        ]
+    },
+    {
+        "id": "ui_title_text",
+        "type": "ui_text",
+        "z": "f45b158484d92795",
+        "group": "bab810a524d4f333",
+        "order": 5,
+        "width": 0,
+        "height": 0,
+        "name": "Dashboard Title",
+        "label": "",
+        "format": "<div style=\"font-size:26px; font-weight:bold; text-align:center;\">🛠️ Digital Disassembly Assistant</div>",
+        "layout": "row-center",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": "",
+        "color": "#000000",
+        "x": 1700,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "styled_display",
+        "type": "ui_text",
+        "z": "f45b158484d92795",
+        "group": "bab810a524d4f333",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "Styled Display Task",
+        "label": "",
+        "format": "<div style=\"font-size:24px; font-weight:bold; color:#0B5394;\">{{msg.payload}}</div>",
+        "layout": "row-center",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": "",
+        "color": "#000000",
+        "x": 1690,
+        "y": 420,
+        "wires": []
+    },
+    {
+        "id": "styled_reset_button",
+        "type": "ui_button",
+        "z": "f45b158484d92795",
+        "name": "Styled Reset Button",
+        "group": "bab810a524d4f333",
+        "order": 2,
+        "width": 6,
+        "height": 1,
+        "passthru": false,
+        "label": "🔄 Reset Task Sequence",
+        "tooltip": "",
+        "color": "white",
+        "bgcolor": "#0B5394",
+        "className": "",
+        "icon": "refresh",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "",
+        "topicType": "str",
+        "x": 280,
+        "y": 480,
+        "wires": [
+            [
+                "05d488373bfd9d47"
+            ]
+        ]
+    },
+    {
+        "id": "9064ee049ca62192",
+        "type": "ui_text",
+        "z": "f45b158484d92795",
+        "group": "bab810a524d4f333",
+        "order": 5,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "SOP step tracker display",
+        "format": "<div style=\"font-size:18px; font-weight:bold; color:#0B5394;\">{{msg.payload}}</div>",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 1250,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "757d4d062c728217",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "format SOP step ",
+        "func": "let taskList = flow.get(\"taskList\") || [];\nlet currentIndex = flow.get(\"currentTaskIndex\") || 0;\n\nif (currentIndex >= taskList.length) {\n    msg.payload = \"✅ All tasks completed!\";\n} else {\n    let step = taskList[currentIndex];\n    msg.payload = `Step ${currentIndex + 1} of ${taskList.length}: Remove ${step}`;\n}\n\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 980,
+        "y": 540,
+        "wires": [
+            [
+                "9064ee049ca62192"
+            ]
+        ]
+    },
+    {
+        "id": "59b0da47d640f9cf",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "Log Detection to Table",
+        "func": "let logs = flow.get(\"detectionLogs\") || [];\n\nlet detectedPart = msg.payload?.part || msg.payload;\nlet now = new Date().getTime();\nlet lastTime = flow.get(\"lastLogTime\") || now;\nlet deltaSeconds = ((now - lastTime) / 1000).toFixed(1);\nflow.set(\"lastLogTime\", now);\n\nlet result;\n\n// Only two possible states: Correct or Wrong\nif (msg.topic === \"error\") {\n    result = \"❌ Wrong\";\n} else {\n    result = \"✅ Correct\";\n}\n\nlet logEntry = {\n    \"Time\": new Date().toLocaleTimeString(),\n    \"Time Elapsed\": `${deltaSeconds}s`,\n    \"Part Detected\": detectedPart,\n    \"Result\": result\n};\n\n// Maintain last 20 logs\nlogs.push(logEntry);\nif (logs.length > 20) logs.shift();\n\nflow.set(\"detectionLogs\", logs);\nmsg.payload = JSON.parse(JSON.stringify(logs)); // Deep copy to force UI update\n\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1220,
+        "y": 120,
+        "wires": [
+            [
+                "59394f188e679443"
+            ]
+        ]
+    },
+    {
+        "id": "part_history_table",
+        "type": "ui_table",
+        "z": "f45b158484d92795",
+        "group": "bab810a524d4f333",
+        "name": "Part Detection History Table",
+        "order": 7,
+        "width": "6",
+        "height": "6",
+        "columns": [],
+        "outputs": 0,
+        "cts": false,
+        "x": 1720,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "59394f188e679443",
+        "type": "delay",
+        "z": "f45b158484d92795",
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "100",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1450,
+        "y": 120,
+        "wires": [
+            [
+                "part_history_table"
+            ]
+        ]
+    },
+    {
+        "id": "7ef5bd56685b2a9f",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "Get Part Image URL",
+        "func": "let taskList = flow.get(\"taskList\") || [];\nlet index = flow.get(\"currentTaskIndex\") || 0;\n\nif (index >= taskList.length) {\n    return null; // No image if done\n}\n\nlet partName = taskList[index].toLowerCase().replace(/\\s/g, \"_\");\nmsg.payload = `http://localhost:1880/parts/${partName}.png`;\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 940,
+        "y": 60,
+        "wires": [
+            [
+                "part_image_display"
+            ]
+        ]
+    },
+    {
+        "id": "part_image_display",
+        "type": "ui_template",
+        "z": "f45b158484d92795",
+        "group": "bab810a524d4f333",
+        "name": "Part Image Display",
+        "order": 2.5,
+        "width": "0",
+        "height": "0",
+        "format": "<div style=\"text-align:center;\">\n  <h3 style=\"margin-bottom: 5px;\">🔧 Current Part:</h3>\n  <img src=\"{{msg.payload}}\" alt=\"Part Image\"\n       style=\"width: 100%; max-height: 180px; object-fit: contain; border-radius:8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);\" />\n</div>",
+        "storeOutMessages": true,
+        "fwdInMessages": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 1690,
+        "y": 60,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "generate_summary",
+        "type": "function",
+        "z": "f45b158484d92795",
+        "name": "Generate Completion Summary",
+        "func": "let start = flow.get(\"startTime\") || Date.now();\nlet end = flow.get(\"endTime\") || Date.now();\nlet duration = ((end - start) / 1000).toFixed(1);\n\nlet logs = flow.get(\"detectionLogs\") || [];\nlet correct = logs.filter(entry => entry.Result === \"✅ Correct\").length;\nlet wrong = logs.filter(entry => entry.Result === \"❌ Wrong\").length;\n\nlet message = `<h3 style=\"color:green;\">✅ All Tasks Completed</h3>`;\nmessage += `<p>🧩 Total steps: ${correct + wrong}</p>`;\nmessage += `<p>✅ Correct: ${correct} &nbsp; ❌ Wrong: ${wrong}</p>`;\nmessage += `<p>⏱️ Total time: ${duration} seconds</p>`;\n\nif (wrong === 0) {\n    message += `<p style=\"color:#0B5394; font-weight:bold;\">🎉 Perfect disassembly!</p>`;\n} if (parseFloat(duration) < 60) {\n    message += `<p style=\"color:#0B5394;\">⚡ Quick job!</p>`;\n} else {\n    message += `<p>✅ Task completed. Room to improve!</p>`;\n}\n\nmsg.payload = message;\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 990,
+        "y": 640,
+        "wires": [
+            [
+                "final_feedback_ui"
+            ]
+        ]
+    },
+    {
+        "id": "final_feedback_ui",
+        "type": "ui_template",
+        "z": "f45b158484d92795",
+        "group": "bab810a524d4f333",
+        "name": "Final Feedback Panel",
+        "order": 10,
+        "width": "6",
+        "height": "6",
+        "format": "<div style=\"text-align:center; border:1px solid #ccc; padding:10px; border-radius:8px; background:#eaffea;\">\n  <div ng-bind-html=\"msg.payload\"></div>\n</div>\n",
+        "storeOutMessages": true,
+        "fwdInMessages": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 1260,
+        "y": 640,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "79e617d82cb36581",
+        "type": "serial-port",
+        "name": "Arduino In",
+        "serialport": "COM12",
+        "serialbaud": "9600",
+        "databits": 8,
+        "parity": "none",
+        "stopbits": 1,
+        "waitfor": "",
+        "dtr": "none",
+        "rts": "none",
+        "cts": "none",
+        "dsr": "none",
+        "newline": "\\n",
+        "bin": "false",
+        "out": "char",
+        "addchar": "",
+        "responsetimeout": 10000
+    },
+    {
+        "id": "bab810a524d4f333",
+        "type": "ui_group",
+        "name": "Assembly Guide",
+        "tab": "fa6557a97755fbfd",
+        "order": 1,
+        "disp": true,
+        "width": "6",
+        "collapse": false
+    },
+    {
+        "id": "fa6557a97755fbfd",
+        "type": "ui_tab",
+        "name": "Disassembly Assistant",
+        "icon": "dashboard",
+        "order": 1
+    }
+]

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Part Detection</title>
+  <meta charset="UTF-8" />
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f4f4f4;
+      text-align: center;
+      margin-top: 20px;
+    }
+    h1 {
+      color: #0B5394;
+    }
+    #webcam-container {
+      margin: 20px auto;
+      border: 2px solid #0B5394;
+      width: fit-content;
+      padding: 10px;
+      background: white;
+    }
+    #label-container {
+      margin-top: 20px;
+      font-size: 18px;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>🧠 Part Detection Interface</h1>
+  <div id="webcam-container"></div>
+  <div id="label-container"></div>
+
+  <script type="text/javascript">
+    const URL = "./"; // assumes model.json and metadata.json in same folder
+    let model, webcam, labelContainer, maxPredictions;
+
+    let lastSentPart = "";
+    let lastSentTime = 0;
+    const cooldownMs = 3000;
+    const systemStartTime = new Date().getTime();
+
+    const generalThreshold = 0.85;
+    const steeringThreshold = 0.99;
+
+    async function init() {
+      console.log("✅ init() started");
+      const modelURL = URL + "model.json";
+      const metadataURL = URL + "metadata.json";
+
+      model = await tmImage.load(modelURL, metadataURL);
+      maxPredictions = model.getTotalClasses();
+      console.log("✅ Model loaded");
+
+      webcam = new tmImage.Webcam(224, 224, true);
+      await webcam.setup();
+      await webcam.play();
+      window.requestAnimationFrame(loop);
+      console.log("🎥 Webcam started");
+
+      document.getElementById("webcam-container").appendChild(webcam.canvas);
+      labelContainer = document.getElementById("label-container");
+      for (let i = 0; i < maxPredictions; i++) {
+        labelContainer.appendChild(document.createElement("div"));
+      }
+    }
+
+    async function loop() {
+      webcam.update();
+      await predict();
+      window.requestAnimationFrame(loop);
+    }
+
+    async function predict() {
+      const prediction = await model.predict(webcam.canvas);
+
+      let bestPrediction = prediction[0];
+      for (let i = 1; i < prediction.length; i++) {
+        if (prediction[i].probability > bestPrediction.probability) {
+          bestPrediction = prediction[i];
+        }
+      }
+
+      // Display all predictions
+      for (let i = 0; i < prediction.length; i++) {
+        const classPrediction =
+          prediction[i].className + ": " + (prediction[i].probability * 100).toFixed(2) + "%";
+        labelContainer.childNodes[i].innerHTML = classPrediction;
+      }
+
+      const now = new Date().getTime();
+      const requiredConfidence =
+        bestPrediction.className === "steering" ? steeringThreshold : generalThreshold;
+
+      // Send part to Node-RED if confidence and timing checks pass
+      if (
+        bestPrediction &&
+        bestPrediction.probability > requiredConfidence &&
+        bestPrediction.className !== lastSentPart &&
+        now - lastSentTime > cooldownMs &&
+        now - systemStartTime > 3000
+      ) {
+        lastSentPart = bestPrediction.className;
+        lastSentTime = now;
+
+        console.log("📡 Sending to Node-RED:", bestPrediction.className);
+
+        fetch("http://localhost:1880/part-detected", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ part: bestPrediction.className })
+        })
+          .then(res => {
+            console.log("✅ Sent to Node-RED:", bestPrediction.className);
+          })
+          .catch(err => {
+            console.error("❌ Failed to send:", err);
+          });
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
